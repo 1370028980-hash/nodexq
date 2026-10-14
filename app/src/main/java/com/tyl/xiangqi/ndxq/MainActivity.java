@@ -123,6 +123,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     static final int STORE_FORMAT_XQF = 0;
     static final int STORE_FORMAT_PGN = 1;
     static final int STORE_FORMAT_DHTML_UBB = 2;
+    static final int STORE_FORMAT_QY = 3;
     /** V19.6：玩家信息行继续保持紧凑高度，避免重复留白。 */
     static final int PLAYER_ROW_HEIGHT_DP = 24;
     static final int LAUNCHER_ACTION_HEIGHT_DP = 50;
@@ -673,7 +674,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         playerRating = Math.max(MIN_PLAYER_RATING, clamp(sp.getInt(PREF_RATING, 500), MIN_PLAYER_RATING, 4000));
         showPlayerRating = true;
         pendingStoreFormat = clamp(sp.getInt("manual_store_format", STORE_FORMAT_XQF),
-                STORE_FORMAT_XQF, STORE_FORMAT_DHTML_UBB);
+                STORE_FORMAT_XQF, STORE_FORMAT_QY);
         selectedGameTab = clamp(sp.getInt("selected_game_tab", 0), 0, 2);
         boolean oldArrowEnabled = sp.getBoolean("show_engine_arrows", true);
         arrowStepCount = clamp(sp.getInt("engine_arrow_steps", oldArrowEnabled ? 2 : 0), 0, 4);

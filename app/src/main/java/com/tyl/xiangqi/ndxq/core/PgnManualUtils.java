@@ -33,6 +33,9 @@ public final class PgnManualUtils {
         /** 节点象棋 XQF 扩展保存的分支标签，键为主线着法下标。 */
         public final Map<Integer, List<String>> variationLabels = new HashMap<Integer, List<String>>();
         public String title = "PGN 棋谱";
+        /** Original validated QY snapshot for lossless metadata and empty Option preservation. */
+        public byte[] qySource;
+        public int qyPosition;
         /** 与标准中国象棋 PGN 对应的来源标签；为空时由导出层补默认值。 */
         public String event = "";
         public String site = "";
@@ -51,6 +54,8 @@ public final class PgnManualUtils {
     public static final class VariationLine {
         /** 节点象棋分支标签；标准 PGN 解析时为空。 */
         public String label = "";
+        /** Active labels are needed when exporting a browsed branch tree to QY. */
+        public final Map<Integer, String> activeBranchLabels = new HashMap<Integer, String>();
         /** 东萍 UBB 变例 ID；零表示该分支不来自东萍文件，保存时自动分配。 */
         public int dhtmlVariationId;
         public final List<String> engineSteps = new ArrayList<String>();

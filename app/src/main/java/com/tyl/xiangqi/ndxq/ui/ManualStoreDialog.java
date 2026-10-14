@@ -10,7 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.TextView;
 
-/** XQF / PGN / 东萍 UBB 棋谱保存格式选择弹窗。 */
+/** XQF / PGN / 东萍 UBB / QY 棋谱保存格式选择弹窗。 */
 public final class ManualStoreDialog {
     public interface Listener { void onSelected(int format); }
     private ManualStoreDialog() {}
@@ -20,9 +20,9 @@ public final class ManualStoreDialog {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 2));
         final RadioButton[] radios = new RadioButton[]{
-                new RadioButton(activity), new RadioButton(activity), new RadioButton(activity)
+                new RadioButton(activity), new RadioButton(activity), new RadioButton(activity), new RadioButton(activity)
         };
-        String[] labels = new String[]{"XQF", "PGN", "UBB"};
+        String[] labels = new String[]{"XQF", "PGN", "UBB", "QY"};
         for (int i = 0; i < radios.length; i++) {
             final RadioButton selected = radios[i];
             selected.setChecked(currentFormat == i);

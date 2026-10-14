@@ -159,6 +159,9 @@ final class GameSessionController {
         host.readableMoves.clear();
         host.initialComment = saved.initialComment == null ? "" : saved.initialComment;
         host.manualMetadata.copyFrom(saved.manualMetadata);
+        if (host.manualMetadata.qySource != null) {
+            host.boardView.setReversed(host.manualMetadata.qyPosition == 1);
+        }
         host.moveComments.clear();
         host.redPerspectiveScores.clear();
         host.scoreMatePlies.clear();

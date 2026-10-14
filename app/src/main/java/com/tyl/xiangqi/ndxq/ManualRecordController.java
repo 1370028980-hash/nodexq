@@ -11,6 +11,8 @@ import android.widget.Toast;
 import com.tyl.xiangqi.ndxq.core.ChineseNotation;
 import com.tyl.xiangqi.ndxq.core.DhtmlXqManualUtils;
 import com.tyl.xiangqi.ndxq.core.Move;
+import com.tyl.xiangqi.ndxq.core.QyManualCodec;
+import com.tyl.xiangqi.ndxq.core.QyManualUtils;
 import com.tyl.xiangqi.ndxq.core.PgnManualUtils;
 import com.tyl.xiangqi.ndxq.core.PgnTextEscapes;
 import com.tyl.xiangqi.ndxq.core.XiangqiRules;
@@ -59,7 +61,7 @@ final class ManualRecordController {
     void showStoreManualDialog() {
         ManualStoreDialog.show(host, host.pendingStoreFormat, format -> {
             host.pendingStoreFormat = host.clamp(format, MainActivity.STORE_FORMAT_XQF,
-                    MainActivity.STORE_FORMAT_DHTML_UBB);
+                    MainActivity.STORE_FORMAT_QY);
             host.saveLauncherPreferences();
             openStoreManualFilePicker(host.pendingStoreFormat);
         });
@@ -77,6 +79,12 @@ final class ManualRecordController {
 
     byte[] buildStoredManualBytes(int format) {
         host.ensureCommentSize(host.engineMoves.size());
+        if (format == MainActivity.STORE_FORMAT_QY) {
+            ManualMetadata m = host.manualMetadata;
+            return QyManualUtils.export(host.baseFen, host.engineMoves, host.moveComments,
+                    host.initialComment, exportVariationsForXqf(), exportActiveBranchLabelsForXqf(), host.gameResultTag,
+                    m.qySource, m.event, m.site, m.date, m.round, m.red, m.black);
+        }
         if (format == MainActivity.STORE_FORMAT_PGN) {
             // 鲨鱼象棋按中文 Windows ANSI（CP936/GBK）读取 PGN；UTF-8 会导致中文标签和注释乱码。
             return exportSharkLeagueManualText().getBytes(java.nio.charset.Charset.forName("GBK"));
@@ -115,6 +123,7 @@ final class ManualRecordController {
         if (src == null || src.engineSteps.isEmpty()) return null;
         PgnManualUtils.VariationLine line = new PgnManualUtils.VariationLine();
         line.label = src.label == null ? "" : src.label;
+        line.activeBranchLabels.putAll(src.activeBranchLabels);
         line.dhtmlVariationId = src.dhtmlVariationId;
         line.engineSteps.addAll(src.engineSteps);
         line.chineseMoves.addAll(src.readableMoves);
@@ -221,7 +230,14 @@ final class ManualRecordController {
             byte[] bytes = ManualFileIo.readBytes(host.getContentResolver(), uri);
             PgnManualUtils.ParsedManual manual;
             String format;
-            if (XqfManualUtils.looksLikeXqf(bytes)) {
+            if (QyManualCodec.looksLikeQy(bytes) || ManualFileIo.hasExtension(host.getContentResolver(), uri, ".qy")) {
+                manual = QyManualUtils.parse(bytes);
+                format = "QY";
+            } else if ((bytes.length >= 4 && bytes[0] == 'Q' && bytes[1] == 'Y'
+                    && bytes[2] == 'L' && bytes[3] == 'Y')
+                    || ManualFileIo.hasExtension(host.getContentResolver(), uri, ".qyl")) {
+                throw new IllegalArgumentException("暂不支持 QYL 棋库，请使用单局 .qy 棋谱");
+            } else if (XqfManualUtils.looksLikeXqf(bytes)) {
                 manual = XqfManualUtils.parse(bytes, MainActivity.START_FEN);
                 format = "XQF";
             } else {
@@ -261,8 +277,12 @@ final class ManualRecordController {
         host.boardView.setBoardFromFen(host.baseFen);
         host.engineMoves.clear();
         host.readableMoves.clear();
-        host.initialComment = sanitizeManualComment(manual.initialComment);
+        host.initialComment = manual.qySource != null ? manual.initialComment : sanitizeManualComment(manual.initialComment);
         host.manualMetadata.copyFromParsed(manual);
+        if (manual.qySource != null) {
+            host.boardView.setReversed(manual.qyPosition == 1);
+            if (manual.qyPosition > 1) host.appendLog("QY 包含未知立场值，按红方展示，另存时保留原值。\n");
+        }
         host.moveComments.clear();
         host.redPerspectiveScores.clear();
         host.scoreMatePlies.clear();
@@ -285,7 +305,7 @@ final class ManualRecordController {
             String readable = i < manual.chineseMoves.size() ? manual.chineseMoves.get(i) : "";
             host.readableMoves.add(readable == null || readable.trim().length() == 0 ? step : readable.trim());
             String comment = i < manual.comments.size() ? manual.comments.get(i) : "";
-            host.moveComments.add(sanitizeManualComment(comment));
+            host.moveComments.add(manual.qySource != null ? comment : sanitizeManualComment(comment));
             host.redPerspectiveScores.add(0);
             host.scoreMatePlies.add(0);
             host.scoreKnown.add(false);

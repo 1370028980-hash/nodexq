@@ -60,5 +60,7 @@ tasks.register('nativeLibsToJar', Jar) {
 preBuild.dependsOn nativeLibsToJar
 
 dependencies {
+    // Android AAR includes JNI libraries for all four Android ABIs.
+    implementation 'com.github.luben:zstd-jni:1.5.7-6@aar'
     implementation files("${buildDir}/native-libs/native-libs.jar")
 }
