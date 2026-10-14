@@ -86,7 +86,32 @@ public final class QyManualCodecChecks {
             tooDeep.nodes.get(i).children.add(i + 1); tooDeep.nodes.add(n);
         }
         rejects(() -> QyManualCodec.validate(tooDeep), "depth bound");
+        checkNodeLimits(empty);
         System.out.println("QY checks passed");
+    }
+
+    private static void checkNodeLimits(byte[] empty) {
+        // A broad tree exercises the traversal's depth-bounded board snapshot scheduling.
+        QyManualCodec.Document wide = new QyManualCodec.Document();
+        wide.nodes.add(new QyManualCodec.Node());
+        for (int i = 1; i < QyManualCodec.MAX_NODES; i++) {
+            QyManualCodec.Node n = new QyManualCodec.Node();
+            n.from = 70; n.to = 67; n.parent = 0;
+            wide.nodes.get(0).children.add(i); wide.nodes.add(n);
+        }
+        byte[] raw = QyManualCodec.encodeRaw(wide);
+        check(QyManualCodec.decodeRaw(raw).nodes.size() == QyManualCodec.MAX_NODES, "inclusive node limit");
+        byte[] over = empty.clone();
+        long count = QyManualCodec.MAX_NODES + 1L;
+        for (int i = 0; i < 8; i++) over[11 + i] = (byte) (count >>> (i * 8));
+        try { QyManualCodec.decodeRaw(over); }
+        catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("节点数量 " + count)
+                    && expected.getMessage().contains("上限 " + QyManualCodec.MAX_NODES)
+                    && expected.getMessage().contains("偏移 11"), "actionable limit error");
+            return;
+        }
+        throw new AssertionError("Expected rejection above node limit");
     }
 
     private static byte[] save(PgnManualUtils.ParsedManual p) {

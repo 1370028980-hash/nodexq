@@ -17,7 +17,8 @@ import java.util.List;
 /** QY V1: Zstandard + bincode 2 Serde fixed-int little endian. No QYL container support. */
 public final class QyManualCodec {
     public static final int MAX_BYTES = 16 * 1024 * 1024;
-    public static final int MAX_NODES = 20000;
+    // Large opening manuals contain tens of thousands of variation nodes, not just mainline plies.
+    public static final int MAX_NODES = 100000;
     public static final int MAX_DEPTH = 2048;
     public static final int MAX_BRANCH_DEPTH = 64;
 
@@ -75,14 +76,14 @@ public final class QyManualCodec {
         Document d = new Document();
         d.title = r.text();
         d.startFen = r.optionalText();
-        int count = r.count(MAX_NODES);
+        int count = r.count(MAX_NODES, "节点数量");
         if (count == 0 || count > r.remaining() / 15) throw error("节点数量无效");
         int edges = 0;
         for (int i = 0; i < count; i++) {
             Node node = new Node();
             node.from = (int) r.number(1); node.to = (int) r.number(1);
             node.parent = (int) r.number(4);
-            int children = r.count(count - 1);
+            int children = r.count(count - 1, "节点 " + i + " 的子节点数量");
             edges += children;
             if (edges > count - 1 || children > r.remaining() / 4) throw error("子节点数量无效");
             for (int j = 0; j < children; j++) node.children.add((int) r.number(4));
@@ -153,24 +154,30 @@ public final class QyManualCodec {
         stack.push(new Visit(0, 0, 0, XiangqiRules.fromFen(fen), XiangqiRules.redToMoveFromFen(fen)));
         int visited = 0;
         while (!stack.isEmpty()) {
-            Visit v = stack.pop();
-            if (seen[v.index]) throw error("树存在循环或重复子节点");
-            seen[v.index] = true; visited++;
-            if (v.depth > MAX_DEPTH || v.branches > MAX_BRANCH_DEPTH) throw error("棋谱深度超过支持上限");
+            Visit v = stack.peek();
             Node n = d.nodes.get(v.index);
-            if (v.index != 0) {
-                if (n.from < 0 || n.from >= 90 || n.to < 0 || n.to >= 90) throw error("着法坐标越界");
-                Move m = n.move();
-                char piece = v.board[m.fromRow][m.fromCol];
-                if (!XiangqiRules.isPiece(piece) || XiangqiRules.isRed(piece) != v.red
-                        || !XiangqiRules.isLegalMove(v.board, m)) throw error("节点 " + v.index + " 着法非法：" + m.toEngineStep());
-                v.board[m.toRow][m.toCol] = piece; v.board[m.fromRow][m.fromCol] = ' ';
+            if (!v.entered) {
+                if (seen[v.index]) throw error("树存在循环或重复子节点");
+                seen[v.index] = true; visited++; v.entered = true;
+                if (v.depth > MAX_DEPTH || v.branches > MAX_BRANCH_DEPTH) throw error("棋谱深度超过支持上限");
+                if (v.index != 0) {
+                    if (n.from < 0 || n.from >= 90 || n.to < 0 || n.to >= 90) throw error("着法坐标越界");
+                    Move m = n.move();
+                    char piece = v.board[m.fromRow][m.fromCol];
+                    if (!XiangqiRules.isPiece(piece) || XiangqiRules.isRed(piece) != v.red
+                            || !XiangqiRules.isLegalMove(v.board, m)) throw error("节点 " + v.index + " 着法非法：" + m.toEngineStep());
+                    v.board[m.toRow][m.toCol] = piece; v.board[m.fromRow][m.fromCol] = ' ';
+                }
             }
-            for (int i = n.children.size() - 1; i >= 0; i--) {
+            // Schedule one child at a time: board snapshots scale with depth, not tree width.
+            if (v.nextChild < n.children.size()) {
+                int i = v.nextChild++;
                 int c = n.children.get(i);
                 if (c <= 0 || c >= d.nodes.size() || d.nodes.get(c).parent != v.index) throw error("父子节点关系无效");
                 stack.push(new Visit(c, v.depth + 1, v.branches + (i > 0 ? 1 : 0),
                         XiangqiRules.copyBoard(v.board), v.index == 0 ? v.red : !v.red));
+            } else {
+                stack.pop();
             }
         }
         if (visited != d.nodes.size()) throw error("存在不可达节点");
@@ -190,6 +197,8 @@ public final class QyManualCodec {
         final int index, depth, branches;
         final char[][] board;
         final boolean red;
+        int nextChild;
+        boolean entered;
         Visit(int i, int d, int b, char[][] p, boolean r) { index=i; depth=d; branches=b; board=p; red=r; }
     }
 
@@ -207,9 +216,14 @@ public final class QyManualCodec {
             for (int i = 0; i < size; i++) value |= (long) (data[pos++] & 255) << (i * 8);
             return value;
         }
-        int count(int max) {
+        int count(int max, String field) {
+            int offset = pos;
             long n = number(8);
-            if (n < 0 || n > max) throw error("长度或数量超限");
+            if (n < 0 || n > max) {
+                String actual = n >= 0 ? Long.toString(n)
+                        : java.math.BigInteger.valueOf(n & Long.MAX_VALUE).setBit(63).toString();
+                throw error(field + " " + actual + " 超过支持上限 " + max + "（解压偏移 " + offset + "）");
+            }
             return (int) n;
         }
         boolean option() {
@@ -219,7 +233,7 @@ public final class QyManualCodec {
         }
         String optionalText() { return option() ? text() : null; }
         String text() {
-            int n = count(MAX_BYTES);
+            int n = count(MAX_BYTES, "字符串字节数");
             if (n > remaining()) throw error("字符串被截断");
             try {
                 String s = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
