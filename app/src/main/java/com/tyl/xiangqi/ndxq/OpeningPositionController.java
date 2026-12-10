@@ -45,6 +45,8 @@ final class OpeningPositionController {
     private volatile boolean loadScheduled;
     private volatile boolean assetRandomAccessReady;
     private volatile long assetLength;
+    private int selectionGeneration;
+    private boolean selectionPending;
 
     OpeningPositionController(MainActivity host) {
         // MainActivity 的字段初始化发生在 attachBaseContext() 之前；这里只保存引用，
@@ -65,6 +67,7 @@ final class OpeningPositionController {
     }
 
     void cycleMode() {
+        cancelSelection();
         Mode[] modes = Mode.values();
         Mode next = modes[(mode().ordinal() + 1) % modes.length];
         host.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
@@ -95,18 +98,30 @@ final class OpeningPositionController {
         }
     }
 
-    boolean isReady() {
+    private boolean isReady() {
         return assetRandomAccessReady || cachedPositions != null;
     }
 
+    boolean isSelectionPending() {
+        return selectionPending;
+    }
+
+    void cancelSelection() {
+        selectionGeneration++;
+        selectionPending = false;
+    }
+
     void chooseStartingFenAsync(String normalFen, Callback callback) {
-        if (callback == null || shutdown || loader.isShutdown()) return;
+        if (selectionPending || shutdown) return;
+        int generation = ++selectionGeneration;
+        selectionPending = true;
         loader.execute(() -> {
-            if (!assetRandomAccessReady) prepareRandomAccess();
+            if (!isReady()) prepareRandomAccess();
             String selected = chooseStartingFen(normalFen);
-            if (shutdown) return;
             mainHandler.post(() -> {
-                if (!shutdown) callback.onSelected(selected);
+                if (shutdown || generation != selectionGeneration) return;
+                selectionPending = false;
+                callback.onSelected(selected);
             });
         });
     }

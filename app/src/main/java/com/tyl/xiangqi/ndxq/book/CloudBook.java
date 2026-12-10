@@ -19,7 +19,8 @@ final class CloudBook {
     private static final Pattern FIELD = Pattern.compile("(?:^|,)([a-z]+):");
 
     List<BookMove> query(String fen) throws IOException {
-        URL url = new URL(ENDPOINT + "?action=queryall&learn=0&board="
+        // 使用云库默认的学习模式。learn=0 会让部分招法只返回占位分数和注释。
+        URL url = new URL(ENDPOINT + "?action=queryall&board="
                 + URLEncoder.encode(fen, "UTF-8"));
         long deadline = SystemClock.elapsedRealtime() + 1800L;
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();

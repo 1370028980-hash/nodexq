@@ -318,7 +318,6 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     boolean evaluationLauncherVisible;
     boolean evaluationRatingHistoryVisible;
     boolean customDifficultyLauncherVisible;
-    private boolean randomOpeningSelectionPending;
     Button evaluationDrawToolbarButton;
     Button evaluationResignToolbarButton;
     final SecureRandom secureRandom = new SecureRandom();
@@ -772,6 +771,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     }
 
     void showLauncherScreen() {
+        openingPositionController.cancelSelection();
         evaluationMode = false;
         evaluationLauncherVisible = false;
         evaluationRatingHistoryVisible = false;
@@ -837,6 +837,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     }
 
     private void showCustomDifficultyPage() {
+        openingPositionController.cancelSelection();
         customDifficultyLauncherVisible = true;
         evaluationLauncherVisible = false;
         stopAllEngineWork();
@@ -924,10 +925,6 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         return openingPositionController.isRandomBalancedEnabled();
     }
 
-    boolean isRandomBalancedOpeningReady() {
-        return openingPositionController.isReady();
-    }
-
     String customOpeningButtonText() {
         return "当前开局：" + openingPositionController.mode().label;
     }
@@ -1011,6 +1008,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     }
 
     void handleLauncherStartGame() {
+        if (openingPositionController.isSelectionPending()) return;
         evaluationMode = false;
         evaluationSession = false;
         customDifficultySession = true;
@@ -1576,11 +1574,12 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
             return;
         }
         if (mode == OpeningPositionController.Mode.RANDOM_BALANCED) {
-            if (randomOpeningSelectionPending) return;
-            randomOpeningSelectionPending = true;
+            boolean fromLauncher = customDifficultyLauncherVisible;
             openingPositionController.chooseStartingFenAsync(START_FEN, fen -> {
-                randomOpeningSelectionPending = false;
-                if (!customDifficultySession || evaluationMode || selfAnalysisMode) return;
+                if (!customDifficultySession || evaluationMode) return;
+                boolean stillOnStartPage = fromLauncher ? customDifficultyLauncherVisible
+                        : gameScreenVisible && !selfAnalysisMode;
+                if (!stillOnStartPage) return;
                 startNewGameWithFen(fen, mode);
             });
             return;

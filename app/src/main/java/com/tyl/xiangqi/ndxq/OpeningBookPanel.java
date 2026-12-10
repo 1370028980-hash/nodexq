@@ -68,6 +68,8 @@ final class OpeningBookPanel {
         int background = host.globalRootBackgroundColor();
         bookTextColor = UiTheme.textForColor(background);
         root.setBackgroundColor(background);
+        root.addView(host.buildManualNavigationBar(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, host.dp(32)));
         LinearLayout sources = new LinearLayout(host);
         localTab = host.tabText("本地开局库");
         cloudTab = host.tabText("云库");
@@ -81,7 +83,9 @@ final class OpeningBookPanel {
         editButton.setTextSize(12);
         editButton.setTextColor(bookTextColor);
         editButton.setBackgroundTintList(null);
-        styleOutlinedAction(editButton);
+        editButton.setMinHeight(0);
+        styleOutlinedAction(editButton, 36);
+        editButton.setPadding(host.dp(8), host.dp(2), host.dp(8), host.dp(2));
         editButton.setOnClickListener(view -> showProbabilityEditor());
         root.addView(editButton, new LinearLayout.LayoutParams(-1, -2));
         ScrollView scroll = new ScrollView(host);
@@ -223,17 +227,17 @@ final class OpeningBookPanel {
                     : entry.score.toString();
             String chance = loaded ? percent(probability == null ? 0 : probability) : "…";
             View moveRow = row(notation, score, note, chance, false);
-            styleOutlinedAction(moveRow);
+            styleOutlinedAction(moveRow, 32);
             moveRow.setFocusable(true);
             moveRow.setOnClickListener(view -> playBookMove(view, displayedFen, entry.step));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            params.bottomMargin = host.dp(4);
+            params.bottomMargin = host.dp(2);
             table.addView(moveRow, params);
         }
     }
 
-    private void styleOutlinedAction(View view) {
+    private void styleOutlinedAction(View view, int minHeightDp) {
         int ink = bookTextColor;
         int border = Color.argb(95, Color.red(ink), Color.green(ink), Color.blue(ink));
         int ripple = Color.argb(36, Color.red(ink), Color.green(ink), Color.blue(ink));
@@ -246,7 +250,7 @@ final class OpeningBookPanel {
         mask.setColor(Color.WHITE);
         mask.setCornerRadius(host.dp(5));
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), outline, mask));
-        view.setMinimumHeight(host.dp(44));
+        view.setMinimumHeight(host.dp(minHeightDp));
     }
 
     private void playBookMove(View row, String displayedFen, String step) {
@@ -274,6 +278,7 @@ final class OpeningBookPanel {
     private void addCell(LinearLayout row, String text, float weight, boolean header) {
         TextView cell = bookLabel(text);
         cell.setTextSize(12);
+        cell.setPadding(host.dp(4), host.dp(2), host.dp(4), host.dp(2));
         if (header) cell.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
     }
