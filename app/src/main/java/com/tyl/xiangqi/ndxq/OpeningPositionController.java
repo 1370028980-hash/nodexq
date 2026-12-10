@@ -25,7 +25,16 @@ final class OpeningPositionController {
         void onSelected(String fen);
     }
 
-    static final String PREF_RANDOM_BALANCED = "custom_random_balanced_opening";
+    enum Mode {
+        NORMAL("正常开局"), RANDOM_BALANCED("随机平衡开局"), CUSTOM("自定义开局");
+
+        final String label;
+
+        Mode(String label) { this.label = label; }
+    }
+
+    private static final String PREF_RANDOM_BALANCED = "custom_random_balanced_opening";
+    private static final String PREF_MODE = "custom_opening_mode";
     private static final String ASSET_NAME = "balance.txt";
     private final MainActivity host;
     private final SecureRandom random = new SecureRandom();
@@ -44,13 +53,23 @@ final class OpeningPositionController {
     }
 
     boolean isRandomBalancedEnabled() {
-        return host.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
-                .getBoolean(PREF_RANDOM_BALANCED, false);
+        return mode() == Mode.RANDOM_BALANCED;
     }
 
-    void setRandomBalancedEnabled(boolean enabled) {
+    Mode mode() {
+        android.content.SharedPreferences options = host.getSharedPreferences(
+                MainActivity.PREFS, Context.MODE_PRIVATE);
+        int legacy = options.getBoolean(PREF_RANDOM_BALANCED, false)
+                ? Mode.RANDOM_BALANCED.ordinal() : Mode.NORMAL.ordinal();
+        return Mode.values()[host.clamp(options.getInt(PREF_MODE, legacy), 0, Mode.values().length - 1)];
+    }
+
+    void cycleMode() {
+        Mode[] modes = Mode.values();
+        Mode next = modes[(mode().ordinal() + 1) % modes.length];
         host.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
-                .edit().putBoolean(PREF_RANDOM_BALANCED, enabled).apply();
+                .edit().putInt(PREF_MODE, next.ordinal()).apply();
+        if (next == Mode.RANDOM_BALANCED) preload();
     }
 
     void preloadIfEnabled() {

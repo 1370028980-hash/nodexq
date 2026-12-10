@@ -37,7 +37,6 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -45,7 +44,6 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.tyl.xiangqi.ndxq.book.ObkBook;
 import com.tyl.xiangqi.ndxq.core.ChineseNotation;
 import com.tyl.xiangqi.ndxq.core.Move;
 import com.tyl.xiangqi.ndxq.core.GameReportCalculator;
@@ -217,6 +215,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     TextView manualTab;
     TextView engineTab;
     TextView situationTab;
+    TextView openingBookTab;
     TextView topPlayerLabel;
     TextView bottomPlayerLabel;
     ToolbarIconButton analysisButton;
@@ -228,13 +227,6 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     View editModeBottomLabel;
     View editModeTabs;
     /** V19.3：编辑面板进入编辑模式时只创建一次；后续交互仅原地刷新，避免每次点击重建整棵 View。 */
-    View editPanelRoot;
-    final Map<Character, View> editPieceCells = new HashMap<Character, View>();
-    final Map<Character, ImageView> editPieceIcons = new HashMap<Character, ImageView>();
-    final Map<Character, TextView> editPieceCounts = new HashMap<Character, TextView>();
-    TextView editDeleteAction;
-    TextView editBlackFirstAction;
-    TextView editRedFirstAction;
     ManualMoveListView manualScrollView;
     /** 新增棋步时自动跟随最新行；普通导航不设置此标记。 */
     boolean autoFollowLatestMove;
@@ -309,8 +301,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     PikafishEngine rescoreEngine;
     /** 对弈局势图专用：固定虚拟位 925、4 线程、每局面 100ms，并使用 ComputerRule。 */
     PikafishEngine situationEngine;
-    ObkBook openingBook;
-    boolean openingBookReady;
+    final OpeningBookController openingBooks = new OpeningBookController(this);
 
     int selectedDifficultyIndex;
     int playerRating = MIN_PLAYER_RATING;
@@ -379,8 +370,9 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     boolean drawOfferInProgress;
     boolean isRescoring;
     private final RescoreController rescoreController = new RescoreController(this);
-    private final ManualEditorController manualEditorController =
-            new ManualEditorController(this);
+    private ManualEditorController manualEditorController;
+    private final CustomOpeningController customOpenings = new CustomOpeningController(this);
+    OpeningPositionController.Mode activeOpeningMode = OpeningPositionController.Mode.NORMAL;
     private final ManualNavigationController manualNavigationController =
             new ManualNavigationController(this);
     private final OpeningPositionController openingPositionController =
@@ -428,7 +420,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
             new SkinRuntimeController(this);
     private final SituationScoreController situationScoreController =
             new SituationScoreController(this);
-    int selectedGameTab; // 0=棋谱，1=引擎，2=局势图
+    int selectedGameTab; // 0=棋谱，1=引擎，2=局势图，3=开局库
     int currentPly;
     volatile int operationGeneration;
     int drawGeneration;
@@ -503,7 +495,6 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     String baseFen = START_FEN;
     String editBackupFen = START_FEN;
     int editBackupPly;
-    char selectedEditPiece;
     Integer pendingMoveScoreRed;
     int pendingMoveMatePly;
     PikafishEngine.EngineInfo latestGameInfo;
@@ -570,7 +561,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         rescoreEngine = new PikafishEngine(this, false);
         situationEngine = new PikafishEngine(this, false);
         configureToolEngines();
-        installAndLoadRpBook();
+        openingBooks.start();
 
         appendLog("节点象棋 " + VERSION_NAME + " 启动。\n");
         showLauncherScreen();
@@ -675,7 +666,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         showPlayerRating = true;
         pendingStoreFormat = clamp(sp.getInt("manual_store_format", STORE_FORMAT_XQF),
                 STORE_FORMAT_XQF, STORE_FORMAT_QY);
-        selectedGameTab = clamp(sp.getInt("selected_game_tab", 0), 0, 2);
+        selectedGameTab = clamp(sp.getInt("selected_game_tab", 0), 0, OpeningBookController.TAB);
         boolean oldArrowEnabled = sp.getBoolean("show_engine_arrows", true);
         arrowStepCount = clamp(sp.getInt("engine_arrow_steps", oldArrowEnabled ? 2 : 0), 0, 4);
         int savedArrowMode = sp.getInt("engine_arrow_display_mode", -1);
@@ -938,18 +929,15 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     }
 
     String customOpeningButtonText() {
-        return "当前开局：" + (isRandomBalancedOpeningEnabled()
-                ? "随机平衡开局" : "正常开局");
+        return "当前开局：" + openingPositionController.mode().label;
     }
 
     void toggleCustomOpeningMode() {
-        boolean enabled = !isRandomBalancedOpeningEnabled();
-        openingPositionController.setRandomBalancedEnabled(enabled);
-        if (enabled) openingPositionController.preload();
+        openingPositionController.cycleMode();
     }
 
     boolean isRandomBalancedOpeningSession() {
-        return customDifficultySession && isRandomBalancedOpeningEnabled()
+        return customDifficultySession && activeOpeningMode == OpeningPositionController.Mode.RANDOM_BALANCED
                 && !START_FEN.equals(normalizeFen(baseFen));
     }
 
@@ -1028,6 +1016,10 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         customDifficultySession = true;
         activateCustomDifficultySelection();
         SavedSession saved = readSavedSession(false);
+        if (openingPositionController.mode() == OpeningPositionController.Mode.CUSTOM) {
+            showCustomOpeningPicker(saved);
+            return;
+        }
         if (saved == null) {
             startNewGame();
             return;
@@ -1569,21 +1561,34 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         skinRuntimeController.invalidateViewTree(appRoot);
     }
 
+    private void showCustomOpeningPicker(SavedSession saved) {
+        Runnable resume = saved == null ? null : () -> resumeSavedSession(saved);
+        String resumeLabel = saved == null ? "" : saved.completedDuelGame ? "查看上次棋谱" : "继续上次对局";
+        customOpenings.showPicker(fen -> startNewGameWithFen(fen, OpeningPositionController.Mode.CUSTOM),
+                resume, resumeLabel);
+    }
+
     void startNewGame() {
-        if (customDifficultySession && isRandomBalancedOpeningEnabled()) {
+        OpeningPositionController.Mode mode = customDifficultySession
+                ? openingPositionController.mode() : OpeningPositionController.Mode.NORMAL;
+        if (mode == OpeningPositionController.Mode.CUSTOM) {
+            showCustomOpeningPicker(null);
+            return;
+        }
+        if (mode == OpeningPositionController.Mode.RANDOM_BALANCED) {
             if (randomOpeningSelectionPending) return;
             randomOpeningSelectionPending = true;
             openingPositionController.chooseStartingFenAsync(START_FEN, fen -> {
                 randomOpeningSelectionPending = false;
                 if (!customDifficultySession || evaluationMode || selfAnalysisMode) return;
-                startNewGameWithFen(fen);
+                startNewGameWithFen(fen, mode);
             });
             return;
         }
-        startNewGameWithFen(START_FEN);
+        startNewGameWithFen(START_FEN, mode);
     }
 
-    private void startNewGameWithFen(String startingFen) {
+    private void startNewGameWithFen(String startingFen, OpeningPositionController.Mode mode) {
         // 同一对弈页面点“新建”时复用现有 View，避免整页销毁/重建与皮肤重新加载。
         boolean reuseGameScreen = gameScreenVisible && boardView != null && !selfAnalysisMode;
         clearSavedSession(false);
@@ -1591,6 +1596,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         saveLauncherPreferences();
         resetGameState();
         baseFen = normalizeFen(startingFen);
+        activeOpeningMode = mode;
         configureGameEngine();
         // 新建对局意味着全新局面，不再沿用停止分析时冻结的旧引擎快照。
         clearFrozenAnalysisDisplay();
@@ -1712,6 +1718,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     }
 
     private void resetGameState() {
+        activeOpeningMode = OpeningPositionController.Mode.NORMAL;
         stopAllEngineWork();
         baseFen = START_FEN;
         engineMoves.clear();
@@ -1773,7 +1780,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         drawOfferInProgress = false;
         rescoreController.reset();
         sixtyMoveDrawArmedPly = -1;
-        selectedEditPiece = 0;
+        manualEditorController = null;
         branchScrollY = 0;
         manualScrollToCurrentPly = false;
         engineScrollY = 0;
@@ -2124,7 +2131,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     void selectGameTab(int index) {
         if (boardView != null && boardView.isEditMode()) return;
         if (combinedManualEngineMode && index == 1) index = 0;
-        selectedGameTab = clamp(index, 0, 2);
+        selectedGameTab = clamp(index, 0, openingBooks.supportsTab() ? OpeningBookController.TAB : 2);
         saveLauncherPreferences();
         refreshGameTabs();
         updateGameContent();
@@ -2134,6 +2141,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         styleTab(manualTab, selectedGameTab == 0);
         if (engineTab != null) styleTab(engineTab, selectedGameTab == 1);
         styleTab(situationTab, selectedGameTab == 2);
+        styleTab(openingBookTab, selectedGameTab == OpeningBookController.TAB);
     }
 
     void updateGameContent() {
@@ -2491,7 +2499,8 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         if (editModeTabs != null) editModeTabs.setVisibility(View.GONE);
         boardView.setBoardScalePercent(100);
         stopSearchForPositionChange();
-        selectedEditPiece = 0;
+        manualEditorController = new ManualEditorController(this, boardView, this::reverseBoard,
+                this::finishEditMode);
         boardView.setEditPaintPiece('\0');
         boardView.setEditMode(true);
         boardView.setShowCoordinate(true);
@@ -2524,22 +2533,14 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         return manualEditorController.buildPanel();
     }
 
-    private void refreshEditPanelState() {
-        manualEditorController.refreshPanelState();
-    }
-
     void clearEditPanelReferences() {
-        manualEditorController.clearPanelReferences();
-    }
-
-    private void selectEditPiece(char piece) {
-        manualEditorController.selectPiece(piece);
+        if (manualEditorController != null) manualEditorController.clearPanelReferences();
     }
 
     void finishEditMode(boolean save) {
         if (boardView == null || !boardView.isEditMode()) return;
         if (save) {
-            String validationMessage = validateEditedPosition();
+            String validationMessage = OpeningPositionValidator.validatePieces(boardView.copyBoard());
             if (validationMessage != null) {
                 new AlertDialog.Builder(this)
                         .setMessage(validationMessage)
@@ -2557,7 +2558,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         if (editModeBottomLabel != null) editModeBottomLabel.setVisibility(View.VISIBLE);
         if (editModeTabs != null) editModeTabs.setVisibility(View.VISIBLE);
         boardView.setBoardScalePercent(editPreviousBoardScalePercent);
-        selectedEditPiece = 0;
+        manualEditorController = null;
         if (save) {
             invalidateSituationScoreRequests();
             baseFen = normalizeFen(boardView.getFen());
@@ -2593,45 +2594,6 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         if (save) persistCurrentSession();
         if (analysisMode) continueManualAnalysisForCurrentPosition(20L);
         handler.postDelayed(this::maybeAutoMove, 220L);
-    }
-
-    private String validateEditedPosition() {
-        char[][] board = boardView.copyBoard();
-        int redKingCount = 0;
-        int blackKingCount = 0;
-        int redKingRow = -1;
-        int redKingCol = -1;
-        int blackKingRow = -1;
-        int blackKingCol = -1;
-        for (int r = 0; r < 10; r++) {
-            for (int c = 0; c < 9; c++) {
-                if (board[r][c] == 'K') {
-                    redKingCount++;
-                    redKingRow = r;
-                    redKingCol = c;
-                } else if (board[r][c] == 'k') {
-                    blackKingCount++;
-                    blackKingRow = r;
-                    blackKingCol = c;
-                }
-            }
-        }
-        boolean redKingInPalace = redKingCount == 1
-                && redKingRow >= 7 && redKingRow <= 9
-                && redKingCol >= 3 && redKingCol <= 5;
-        boolean blackKingInPalace = blackKingCount == 1
-                && blackKingRow >= 0 && blackKingRow <= 2
-                && blackKingCol >= 3 && blackKingCol <= 5;
-        if (!redKingInPalace || !blackKingInPalace) return "将/帅位置不对！";
-
-        char[] pieces = new char[]{'r','n','b','a','k','c','p','R','N','B','A','K','C','P'};
-        for (char piece : pieces) {
-            int max = XiangqiRules.maxPieceCount(piece);
-            if (XiangqiRules.countPiece(board, piece) > max) {
-                return pieceName(piece) + "数量超过上限！";
-            }
-        }
-        return null;
     }
 
     void toggleAnalysis() {
@@ -2824,15 +2786,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
 
     @Override
     public void onEditBoardChanged() {
-        if (boardView == null || !boardView.isEditMode()) return;
-        if (XiangqiRules.isPiece(selectedEditPiece)
-                && XiangqiRules.countPiece(boardView.copyBoard(), selectedEditPiece)
-                >= XiangqiRules.maxPieceCount(selectedEditPiece)) {
-            selectedEditPiece = 0;
-            boardView.setEditPaintPiece((char) 0);
-        }
-        // V19.3：棋盘编辑回调不再 post 整页重建；本帧直接轻量更新数量和选中态。
-        refreshEditPanelState();
+        if (manualEditorController != null) manualEditorController.onBoardChanged();
     }
 
     void finishGame(String message, GameEndType type) {
@@ -3030,8 +2984,11 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
     }
 
     private void stopAllEngineWork() {
+        openingBooks.panel.clear();
         playbackController.stop();
         operationGeneration++;
+        computerMoveGeneration++;
+        computerSideThinking = false;
         manualAnalysisLaunchGeneration++;
         drawGeneration++;
         rescoreController.cancelAll();
@@ -3410,29 +3367,6 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         settingsController.prepareAboutDialog();
     }
 
-    private void installAndLoadRpBook() {
-        openingBook = new ObkBook();
-        File dir = new File(getFilesDir(), "books/rp");
-        File book = new File(dir, "book.obk");
-        try {
-            // V15.1: 始终覆盖解压开局库，确保使用 APK 内置最新版，避免旧文件残留。
-            dir.mkdirs();
-            try (InputStream in = getAssets().open("books/rp/book.obk");
-                 FileOutputStream out = new FileOutputStream(book)) {
-                byte[] buffer = new byte[64 * 1024];
-                int read;
-                while ((read = in.read(buffer)) >= 0) out.write(buffer, 0, read);
-            }
-            openingBook.configure(dir.getAbsolutePath(), "rp", false);
-            openingBookReady = openingBook.load();
-            appendLog(openingBookReady ? "开局库已加载。\n" : openingBook.getLastMessage() + "\n");
-        } catch (Exception e) {
-            openingBookReady = false;
-            openingBook.configure(dir.getAbsolutePath(), "rp", false);
-            appendLog("开局库文件尚未内置。\n");
-        }
-    }
-
     private void clearEvaluationSession() {
         gameSessionController.clearEvaluationSession();
     }
@@ -3714,19 +3648,6 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         return sb.toString();
     }
 
-    private String pieceName(char piece) {
-        switch (Character.toLowerCase(piece)) {
-            case 'r': return "车";
-            case 'n': return "马";
-            case 'b': return Character.isUpperCase(piece) ? "相" : "象";
-            case 'a': return Character.isUpperCase(piece) ? "仕" : "士";
-            case 'k': return Character.isUpperCase(piece) ? "帅" : "将";
-            case 'c': return "炮";
-            case 'p': return Character.isUpperCase(piece) ? "兵" : "卒";
-            default: return "?";
-        }
-    }
-
     int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -3757,6 +3678,14 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
             } else if (!ready) {
                 correctionPermissionPending = false;
                 Toast.makeText(this, "未获得文件访问权限", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        if (requestCode == OpeningBookController.REQUEST_IMPORT) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                openingBooks.importFile(data.getData());
+            } else {
+                openingBooks.panel.showSettings();
             }
             return;
         }
@@ -3897,7 +3826,7 @@ public final class MainActivity extends Activity implements ChessBoardView.Liste
         if (drawEngine != null) drawEngine.stop();
         if (rescoreEngine != null) rescoreEngine.stop();
         if (situationEngine != null) situationEngine.stop();
-        if (openingBook != null) openingBook.close();
+        openingBooks.close();
         if (moveSoundPool != null) {
             moveSoundPool.release();
             moveSoundPool = null;

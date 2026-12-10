@@ -17,6 +17,7 @@ final class SavedSession {
 
     boolean analysisMode;
     boolean competitiveResultEligible;
+    int openingMode = -1;
     boolean completedDuelGame;
     boolean ratingEligible;
     boolean ratingDisqualified;

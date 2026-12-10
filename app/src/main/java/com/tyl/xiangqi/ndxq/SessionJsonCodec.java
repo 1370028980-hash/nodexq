@@ -22,6 +22,7 @@ final class SessionJsonCodec {
         root.put("scoreSchema", 1);
         root.put("analysisMode", session.analysisMode);
         root.put("competitiveEligible", session.competitiveResultEligible);
+        root.put("openingMode", session.openingMode);
         root.put("completedDuel", session.completedDuelGame);
         root.put("ratingEligible", session.ratingEligible);
         root.put("ratingDisqualified", session.ratingDisqualified);
@@ -61,6 +62,7 @@ final class SessionJsonCodec {
         SavedSession saved = new SavedSession();
         saved.analysisMode = analysis || root.optBoolean("analysisMode", false);
         saved.competitiveResultEligible = root.optBoolean("competitiveEligible", !analysis);
+        saved.openingMode = root.optInt("openingMode", -1);
         saved.completedDuelGame = root.optBoolean("completedDuel", false) && !analysis;
         saved.ratingEligible = root.optBoolean("ratingEligible",
                 saved.competitiveResultEligible && !saved.analysisMode && !saved.completedDuelGame);

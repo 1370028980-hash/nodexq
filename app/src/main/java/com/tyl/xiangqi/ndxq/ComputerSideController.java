@@ -17,6 +17,7 @@ import java.util.Locale;
 final class ComputerSideController {
     private final MainActivity host;
     private boolean enginePrepared;
+    private int bookQueryGeneration = -1;
     private final ArrayList<String> bannedRootMoves = new ArrayList<String>();
     private String bannedPositionKey = "";
     private volatile String latestBestMove = "";
@@ -79,7 +80,7 @@ final class ComputerSideController {
         if (!isComputerTurn()) return;
         immediatePending = true;
         immediatePendingAtMs = System.currentTimeMillis();
-        requestPendingImmediateMove();
+        if (bookQueryGeneration != host.computerMoveGeneration) requestPendingImmediateMove();
     }
 
     private void requestPendingImmediateMove() {
@@ -138,7 +139,7 @@ final class ComputerSideController {
 
     private boolean isComputerTurn() {
         ChessBoardView board = host.boardView;
-        if (!host.selfAnalysisMode || !host.computerRedBlackActive || board == null
+        if (!host.gameScreenVisible || !host.selfAnalysisMode || !host.computerRedBlackActive || board == null
                 || board.isEditMode() || host.gameOver || host.completedDuelGame) return false;
         boolean red = board.isRedToMove();
         return (red && host.computerRedActive) || (!red && host.computerBlackActive);
@@ -168,10 +169,8 @@ final class ComputerSideController {
 
     void startMove() {
         ChessBoardView board = host.boardView;
-        if (!host.selfAnalysisMode || board == null || !host.computerRedBlackActive
-                || board.isEditMode() || host.gameOver || host.computerSideThinking) return;
+        if (!isComputerTurn() || host.computerSideThinking) return;
         boolean red = board.isRedToMove();
-        if ((red && !host.computerRedActive) || (!red && !host.computerBlackActive)) return;
         final int generation = ++host.computerMoveGeneration;
         final String key = host.currentPositionKey();
         final boolean searchRed = red;
@@ -183,6 +182,27 @@ final class ComputerSideController {
         host.engineContent = "电脑执" + (searchRed ? "红" : "黑") + "，思考中……";
         host.refreshEngineContentText();
         host.refreshBoardInputState();
+        bookQueryGeneration = generation;
+        host.openingBooks.chooseMove(board.getFen(), new ArrayList<>(bannedRootMoves), bookMove -> {
+            if (generation != host.computerMoveGeneration || host.boardView != board
+                    || !key.equals(host.currentPositionKey()) || !isComputerTurn()) return;
+            bookQueryGeneration = -1;
+            if (bookMove != null) {
+                cancelImmediateRequest();
+                host.computerSideThinking = false;
+                host.engineContent = "开局库：" + bookMove.bookName + "  "
+                        + ChineseNotation.translate(board.copyBoard(), bookMove.step, false);
+                host.refreshEngineContentText();
+                host.refreshBoardInputState();
+                if (board.playMove(Move.fromEngineStep(bookMove.step))) return;
+                host.computerSideThinking = true;
+                host.refreshBoardInputState();
+            }
+            search(board, generation, key, searchRed);
+        });
+    }
+
+    private void search(ChessBoardView board, int generation, String key, boolean searchRed) {
         ArrayList<String> allowedRootMoves = new ArrayList<String>();
         if (!bannedRootMoves.isEmpty()) {
             for (Move move : board.legalMovesForSideToMove()) {
@@ -241,6 +261,10 @@ final class ComputerSideController {
                 });
             }
         });
+        if (immediatePending) {
+            immediatePendingAtMs = System.currentTimeMillis();
+            requestPendingImmediateMove();
+        }
     }
 
     private CharSequence buildEngineContent(PikafishEngine.EngineInfo info,

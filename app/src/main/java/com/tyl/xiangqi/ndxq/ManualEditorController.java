@@ -12,20 +12,36 @@ import com.tyl.xiangqi.ndxq.core.XiangqiRules;
 import com.tyl.xiangqi.ndxq.ui.ChessBoardView;
 
 import java.io.File;
+import java.util.HashMap;
 import java.util.Map;
 
 /** 编辑棋盘的面板创建、棋子选择和热路径状态刷新。 */
 final class ManualEditorController {
     private final MainActivity host;
 
-    ManualEditorController(MainActivity host) {
+    interface Finish { void finish(boolean save); }
+
+    private final ChessBoardView boardView;
+    private final Runnable flip;
+    private final Finish finish;
+    private final Map<Character, View> editPieceCells = new HashMap<>();
+    private final Map<Character, ImageView> editPieceIcons = new HashMap<>();
+    private final Map<Character, TextView> editPieceCounts = new HashMap<>();
+    private TextView editDeleteAction;
+    private TextView editBlackFirstAction;
+    private TextView editRedFirstAction;
+    private char selectedEditPiece;
+
+    ManualEditorController(MainActivity host, ChessBoardView boardView, Runnable flip, Finish finish) {
         this.host = host;
+        this.boardView = boardView;
+        this.flip = flip;
+        this.finish = finish;
     }
 
     View buildPanel() {
         clearPanelReferences();
         LinearLayout root = new LinearLayout(host);
-        host.editPanelRoot = root;
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(host.dp(2), host.dp(2), host.dp(2), host.dp(2));
 
@@ -36,29 +52,29 @@ final class ManualEditorController {
 
         LinearLayout actions1 = new LinearLayout(host);
         actions1.setOrientation(LinearLayout.HORIZONTAL);
-        host.editDeleteAction = actionView("删除", host.selectedEditPiece == '-',
-                v -> selectPiece(host.selectedEditPiece == '-' ? (char) 0 : '-'));
-        actions1.addView(host.editDeleteAction, editLp());
-        actions1.addView(actionView("翻转", false, v -> host.reverseBoard()), editLp());
-        actions1.addView(actionView("清空", false, v -> host.boardView.clearBoard()), editLp());
-        actions1.addView(actionView("初始", false, v -> host.boardView.fillInitialBoard()), editLp());
+        editDeleteAction = actionView("删除", selectedEditPiece == '-',
+                v -> selectPiece(selectedEditPiece == '-' ? (char) 0 : '-'));
+        actions1.addView(editDeleteAction, editLp());
+        actions1.addView(actionView("翻转", false, v -> flip.run()), editLp());
+        actions1.addView(actionView("清空", false, v -> boardView.clearBoard()), editLp());
+        actions1.addView(actionView("初始", false, v -> boardView.fillInitialBoard()), editLp());
         root.addView(actions1, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, host.dp(34)));
 
         LinearLayout actions2 = new LinearLayout(host);
         actions2.setOrientation(LinearLayout.HORIZONTAL);
-        host.editBlackFirstAction = actionView("黑先", !host.boardView.isRedToMove(), v -> {
-            host.boardView.setRedToMove(false);
+        editBlackFirstAction = actionView("黑先", !boardView.isRedToMove(), v -> {
+            boardView.setRedToMove(false);
             refreshPanelState();
         });
-        actions2.addView(host.editBlackFirstAction, editLp());
-        host.editRedFirstAction = actionView("红先", host.boardView.isRedToMove(), v -> {
-            host.boardView.setRedToMove(true);
+        actions2.addView(editBlackFirstAction, editLp());
+        editRedFirstAction = actionView("红先", boardView.isRedToMove(), v -> {
+            boardView.setRedToMove(true);
             refreshPanelState();
         });
-        actions2.addView(host.editRedFirstAction, editLp());
-        actions2.addView(actionView("完成", false, v -> host.finishEditMode(true)), editLp());
-        actions2.addView(actionView("取消", false, v -> host.finishEditMode(false)), editLp());
+        actions2.addView(editRedFirstAction, editLp());
+        actions2.addView(actionView("完成", false, v -> finish.finish(true)), editLp());
+        actions2.addView(actionView("取消", false, v -> finish.finish(false)), editLp());
         root.addView(actions2, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, host.dp(34)));
         return root;
@@ -67,7 +83,7 @@ final class ManualEditorController {
     private View pieceRow(char[] pieces) {
         LinearLayout row = new LinearLayout(host);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        char[][] board = host.boardView.copyBoard();
+        char[][] board = boardView.copyBoard();
         for (char piece : pieces) {
             int max = XiangqiRules.maxPieceCount(piece);
             int current = XiangqiRules.countPiece(board, piece);
@@ -98,7 +114,7 @@ final class ManualEditorController {
     }
 
     private View pieceButton(char piece, int remaining, int max) {
-        boolean selected = host.selectedEditPiece == piece;
+        boolean selected = selectedEditPiece == piece;
         boolean paintAvailable = remaining > 0;
         LinearLayout cell = new LinearLayout(host);
         cell.setOrientation(LinearLayout.VERTICAL);
@@ -133,23 +149,32 @@ final class ManualEditorController {
 
         cell.setEnabled(true);
         cell.setOnClickListener(v -> selectPiece(piece));
-        host.editPieceCells.put(piece, cell);
-        host.editPieceIcons.put(piece, icon);
-        host.editPieceCounts.put(piece, count);
+        editPieceCells.put(piece, cell);
+        editPieceIcons.put(piece, icon);
+        editPieceCounts.put(piece, count);
         return cell;
     }
 
+    void onBoardChanged() {
+        if (XiangqiRules.isPiece(selectedEditPiece)
+                && XiangqiRules.countPiece(boardView.copyBoard(), selectedEditPiece)
+                >= XiangqiRules.maxPieceCount(selectedEditPiece)) {
+            selectedEditPiece = 0;
+            boardView.setEditPaintPiece((char) 0);
+        }
+        refreshPanelState();
+    }
+
     /** 只刷新数量、高亮和先手按钮，不重建整个编辑面板。 */
-    void refreshPanelState() {
-        if (host.boardView == null || !host.boardView.isEditMode()
-                || host.editPanelRoot == null) return;
-        char[][] board = host.boardView.copyBoard();
-        for (Map.Entry<Character, View> entry : host.editPieceCells.entrySet()) {
+    private void refreshPanelState() {
+        if (!boardView.isEditMode() || editPieceCells.isEmpty()) return;
+        char[][] board = boardView.copyBoard();
+        for (Map.Entry<Character, View> entry : editPieceCells.entrySet()) {
             char piece = entry.getKey();
             int max = XiangqiRules.maxPieceCount(piece);
             int current = XiangqiRules.countPiece(board, piece);
             int remaining = Math.max(0, max - current);
-            boolean selected = host.selectedEditPiece == piece;
+            boolean selected = selectedEditPiece == piece;
             boolean paintAvailable = remaining > 0;
             View cell = entry.getValue();
             if (cell != null) {
@@ -158,49 +183,47 @@ final class ManualEditorController {
                                 : paintAvailable ? Color.rgb(242, 243, 239) : Color.rgb(225, 226, 223),
                         5, paintAvailable ? Color.rgb(198, 202, 196) : Color.rgb(210, 212, 209));
             }
-            ImageView icon = host.editPieceIcons.get(piece);
+            ImageView icon = editPieceIcons.get(piece);
             if (icon != null) icon.setAlpha(paintAvailable ? 1f : 0.35f);
-            TextView count = host.editPieceCounts.get(piece);
+            TextView count = editPieceCounts.get(piece);
             if (count != null) {
                 count.setText(remaining + "/" + max);
                 count.setTextColor(selected ? host.highlightTextColor()
                         : paintAvailable ? Color.rgb(45, 50, 47) : Color.rgb(145, 148, 146));
             }
         }
-        styleAction(host.editDeleteAction, host.selectedEditPiece == '-');
-        styleAction(host.editBlackFirstAction, !host.boardView.isRedToMove());
-        styleAction(host.editRedFirstAction, host.boardView.isRedToMove());
+        styleAction(editDeleteAction, selectedEditPiece == '-');
+        styleAction(editBlackFirstAction, !boardView.isRedToMove());
+        styleAction(editRedFirstAction, boardView.isRedToMove());
     }
 
     void clearPanelReferences() {
-        host.editPanelRoot = null;
-        host.editPieceCells.clear();
-        host.editPieceIcons.clear();
-        host.editPieceCounts.clear();
-        host.editDeleteAction = null;
-        host.editBlackFirstAction = null;
-        host.editRedFirstAction = null;
+        editPieceCells.clear();
+        editPieceIcons.clear();
+        editPieceCounts.clear();
+        editDeleteAction = null;
+        editBlackFirstAction = null;
+        editRedFirstAction = null;
     }
 
-    void selectPiece(char piece) {
-        if (host.boardView == null) return;
-        if (host.boardView.removeSelectedPieceInEditMode()) {
-            host.selectedEditPiece = 0;
-            host.boardView.setEditPaintPiece((char) 0);
+    private void selectPiece(char piece) {
+        if (boardView.removeSelectedPieceInEditMode()) {
+            selectedEditPiece = 0;
+            boardView.setEditPaintPiece((char) 0);
             refreshPanelState();
             return;
         }
-        if (host.selectedEditPiece == piece && XiangqiRules.isPiece(piece)) {
-            host.selectedEditPiece = 0;
-            host.boardView.setEditPaintPiece((char) 0);
+        if (selectedEditPiece == piece && XiangqiRules.isPiece(piece)) {
+            selectedEditPiece = 0;
+            boardView.setEditPaintPiece((char) 0);
             refreshPanelState();
             return;
         }
         if (XiangqiRules.isPiece(piece)
-                && XiangqiRules.countPiece(host.boardView.copyBoard(), piece)
+                && XiangqiRules.countPiece(boardView.copyBoard(), piece)
                 >= XiangqiRules.maxPieceCount(piece)) return;
-        host.selectedEditPiece = piece;
-        host.boardView.setEditPaintPiece(piece);
+        selectedEditPiece = piece;
+        boardView.setEditPaintPiece(piece);
         refreshPanelState();
     }
 

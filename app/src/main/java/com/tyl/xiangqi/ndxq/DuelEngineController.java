@@ -1,17 +1,13 @@
 package com.tyl.xiangqi.ndxq;
 
-import com.tyl.xiangqi.ndxq.book.ObkBook;
 import com.tyl.xiangqi.ndxq.core.Move;
-import com.tyl.xiangqi.ndxq.core.XiangqiRules;
 import com.tyl.xiangqi.ndxq.engine.PikafishEngine;
 
-import java.util.ArrayList;
-import java.util.Random;
+import java.util.Collections;
 
 /** 正式人机对弈的自动出招、开局库选着和引擎回调协调。 */
 final class DuelEngineController {
     private final MainActivity host;
-    private final Random openingRandom = new Random();
 
     DuelEngineController(MainActivity host) {
         this.host = host;
@@ -42,8 +38,6 @@ final class DuelEngineController {
     private void computerMove() {
         if (!canAutoMove() || host.autoMoveInProgress) return;
         if (host.analysisMode) host.pauseManualAnalysisForComputerTurn();
-        if (tryOpeningBookMove()) return;
-
         host.autoMoveInProgress = true;
         host.engineThinking = true;
         host.updatePlayerLabels();
@@ -53,6 +47,41 @@ final class DuelEngineController {
         final int generation = ++host.operationGeneration;
         final String positionKey = host.currentPositionKey();
         final boolean redToMove = host.boardView.isRedToMove();
+        if (host.openingBooks.isWithinDuelBookLimit()) {
+            host.openingBooks.chooseMove(host.boardView.getFen(), Collections.emptyList(), bookMove -> {
+                if (generation != host.operationGeneration || host.boardView == null
+                        || !positionKey.equals(host.currentPositionKey())) return;
+                if (!canAutoMove()) {
+                    clearThinking();
+                    return;
+                }
+                if (bookMove != null) {
+                    clearThinking();
+                    host.pendingMoveScoreRed = host.lastKnownScore();
+                    host.pendingMoveMatePly = host.lastKnownMatePly();
+                    host.appendLog("[开局库] " + bookMove.bookName + " 走 " + bookMove.step + "。\n");
+                    if (host.boardView.playMove(Move.fromEngineStep(bookMove.step))) return;
+                    host.pendingMoveScoreRed = null;
+                    host.pendingMoveMatePly = 0;
+                    host.autoMoveInProgress = true;
+                    host.engineThinking = true;
+                    host.updatePlayerLabels();
+                }
+                search(profile, difficultyName, generation, positionKey, redToMove);
+            });
+        } else {
+            search(profile, difficultyName, generation, positionKey, redToMove);
+        }
+    }
+
+    private void clearThinking() {
+        host.autoMoveInProgress = false;
+        host.engineThinking = false;
+        host.updatePlayerLabels();
+    }
+
+    private void search(DifficultyProfile profile, String difficultyName, int generation,
+                        String positionKey, boolean redToMove) {
         host.updateQingyunDrawRule();
         host.appendLog("[" + difficultyName + "] " + profile.limit.goCommand() + " 开始。\n");
 
@@ -77,9 +106,7 @@ final class DuelEngineController {
                         host.handler.post(() -> {
                             if (generation != host.operationGeneration
                                     || !positionKey.equals(host.currentPositionKey())) return;
-                            host.autoMoveInProgress = false;
-                            host.engineThinking = false;
-                            host.updatePlayerLabels();
+                            clearThinking();
                             String step = host.normalizeStep(bestMove);
                             if (step.length() < 4) {
                                 host.fallbackLegalMove(difficultyName + "未返回有效着法");
@@ -97,49 +124,11 @@ final class DuelEngineController {
                     @Override public void onError(final String message) {
                         host.handler.post(() -> {
                             if (generation != host.operationGeneration) return;
-                            host.autoMoveInProgress = false;
-                            host.engineThinking = false;
-                            host.updatePlayerLabels();
+                            clearThinking();
                             host.appendLog("[" + difficultyName + "失败] " + message + "\n");
                             host.fallbackLegalMove(difficultyName + "引擎占位回退");
                         });
                     }
                 });
-    }
-
-    private boolean tryOpeningBookMove() {
-        DifficultyProfile profile = host.currentDifficulty();
-        String difficultyName = host.currentDifficultyDisplayName();
-        if (!host.openingBookReady || host.openingBook == null
-                || host.currentPly >= profile.outBookRounds * 2) return false;
-        try {
-            ObkBook.QueryResult result = host.openingBook.query(host.boardView.getFen());
-            if (result.candidates.isEmpty()) return false;
-            ArrayList<ObkBook.Candidate> choices = new ArrayList<ObkBook.Candidate>();
-            ArrayList<String> seen = new ArrayList<String>();
-            for (ObkBook.Candidate candidate : result.candidates) {
-                if (candidate == null || candidate.move == null || seen.contains(candidate.move)) continue;
-                try {
-                    Move move = Move.fromEngineStep(candidate.move);
-                    if (XiangqiRules.isLegalMove(host.boardView.copyBoard(), move)) {
-                        choices.add(candidate);
-                        seen.add(candidate.move);
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-            if (choices.isEmpty()) return false;
-            ObkBook.Candidate selected = choices.get(openingRandom.nextInt(choices.size()));
-            Move move = Move.fromEngineStep(selected.move);
-            host.appendLog("[开局库随机] " + difficultyName + " 从 " + choices.size()
-                    + " 个合法候选中选择 " + selected.move + "。\n");
-            host.pendingMoveScoreRed = host.lastKnownScore();
-            host.pendingMoveMatePly = host.lastKnownMatePly();
-            if (host.boardView.playMove(move)) return true;
-            host.appendLog("[开局库] 随机着法不合法，转入引擎。\n");
-        } catch (Exception e) {
-            host.appendLog("[开局库] 查询失败：" + e.getMessage() + "。\n");
-        }
-        return false;
     }
 }

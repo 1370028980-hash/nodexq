@@ -10,6 +10,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.tyl.xiangqi.ndxq.ui.ChessBoardView;
@@ -33,6 +34,8 @@ final class GameActionMenuController {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(host.dp(12), host.dp(10), host.dp(12), host.dp(10));
         panel.setBackgroundColor(Color.WHITE);
+        ScrollView scroll = new ScrollView(host);
+        scroll.addView(panel);
 
         TextView title = new TextView(host);
         title.setText("菜单");
@@ -44,7 +47,7 @@ final class GameActionMenuController {
                 ViewGroup.LayoutParams.MATCH_PARENT, host.dp(36)));
 
         if (host.evaluationMode && !host.completedDuelGame) {
-            LinearLayout[] evalRows = new LinearLayout[3];
+            LinearLayout[] evalRows = new LinearLayout[4];
             for (int i = 0; i < evalRows.length; i++) {
                 evalRows[i] = new LinearLayout(host);
                 evalRows[i].setOrientation(LinearLayout.HORIZONTAL);
@@ -69,13 +72,14 @@ final class GameActionMenuController {
             evalRows[1].addView(boardEval, menuActionLp());
             evalRows[1].addView(skinEval, menuActionLp());
             evalRows[2].addView(soundEval, menuActionLp());
-            dialog.setView(panel);
+            addOpeningBookSettings(evalRows[3], dialog);
+            dialog.setView(scroll);
             dialog.setOnShowListener(ignored -> configureDialogWindow(dialog));
             dialog.show();
             return;
         }
 
-        LinearLayout[] rows = new LinearLayout[8];
+        LinearLayout[] rows = new LinearLayout[9];
         for (int i = 0; i < rows.length; i++) {
             rows[i] = new LinearLayout(host);
             rows[i].setOrientation(LinearLayout.HORIZONTAL);
@@ -155,8 +159,9 @@ final class GameActionMenuController {
         });
         rows[7].addView(arrowBtn, menuActionLp());
         rows[7].addView(playbackBtn, menuActionLp());
+        addOpeningBookSettings(rows[8], dialog);
 
-        dialog.setView(panel);
+        dialog.setView(scroll);
         dialog.setOnDismissListener(ignored -> {
             drawButton = null;
             resignButton = null;
@@ -167,6 +172,12 @@ final class GameActionMenuController {
             updateDrawButtonState();
         });
         dialog.show();
+    }
+
+    private void addOpeningBookSettings(LinearLayout row, AlertDialog dialog) {
+        row.addView(menuActionButton("开局库设置", host.openingBooks.panel::showSettings, dialog),
+                menuActionLp());
+        row.addView(new View(host), menuActionLp());
     }
 
     void updateDrawButtonState() {

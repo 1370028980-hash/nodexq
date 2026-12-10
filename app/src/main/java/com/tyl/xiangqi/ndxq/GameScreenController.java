@@ -87,11 +87,19 @@ final class GameScreenController {
         host.manualTab = host.tabText(host.combinedManualEngineMode ? "棋谱+引擎" : "棋谱");
         host.engineTab = host.combinedManualEngineMode ? null : host.tabText("引擎");
         host.situationTab = host.tabText("局势图");
+        host.openingBookTab = host.openingBooks.supportsTab() ? host.tabText("开局库") : null;
+        if (host.openingBookTab == null && host.selectedGameTab == OpeningBookController.TAB) {
+            host.selectedGameTab = 0;
+        }
         tabs.addView(host.manualTab, new LinearLayout.LayoutParams(0, host.dp(30), 1f));
         if (host.engineTab != null) {
             tabs.addView(host.engineTab, new LinearLayout.LayoutParams(0, host.dp(30), 1f));
         }
         tabs.addView(host.situationTab, new LinearLayout.LayoutParams(0, host.dp(30), 1f));
+        if (host.openingBookTab != null) {
+            tabs.addView(host.openingBookTab, new LinearLayout.LayoutParams(0, host.dp(30), 1f));
+            host.openingBookTab.setOnClickListener(v -> host.selectGameTab(OpeningBookController.TAB));
+        }
         root.addView(tabs, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, host.dp(36)));
         host.editModeTabs = tabs;
@@ -166,6 +174,7 @@ final class GameScreenController {
         host.manualTab = null;
         host.engineTab = null;
         host.situationTab = null;
+        host.openingBookTab = null;
         host.evaluationDrawToolbarButton = null;
         host.evaluationResignToolbarButton = null;
     }

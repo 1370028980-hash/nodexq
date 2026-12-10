@@ -27,6 +27,7 @@ final class GameContentController {
         host.updateDrawButtonState();
         if (host.branchScrollView != null) host.branchScrollY = host.branchScrollView.getScrollY();
         if (host.engineScrollView != null) host.engineScrollY = host.engineScrollView.getScrollY();
+        host.openingBooks.panel.detach();
         host.gameContentHost.removeAllViews();
         host.clearEditPanelReferences();
         host.manualScrollView = null;
@@ -54,7 +55,11 @@ final class GameContentController {
             host.boardView.setAnalysisArrows(Collections.<ChessBoardView.AnalysisArrow>emptyList());
             return;
         }
-        if (host.selectedGameTab == 1 && !host.combinedManualEngineMode) {
+        if (host.selectedGameTab == OpeningBookController.TAB && host.openingBooks.supportsTab()) {
+            host.gameContentHost.addView(host.openingBooks.panel.build(),
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+        } else if (host.selectedGameTab == 1 && !host.combinedManualEngineMode) {
             host.gameContentHost.addView(buildEngineView(), new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         } else if (host.selectedGameTab == 2) {
@@ -126,6 +131,8 @@ final class GameContentController {
             host.refreshEngineContentText();
         } else if (host.selectedGameTab == 2 && host.situationPanel.hasChart()) {
             host.refreshSituationChart();
+        } else if (host.selectedGameTab == OpeningBookController.TAB && host.openingBooks.supportsTab()) {
+            host.openingBooks.panel.refreshPosition();
         } else {
             return false;
         }

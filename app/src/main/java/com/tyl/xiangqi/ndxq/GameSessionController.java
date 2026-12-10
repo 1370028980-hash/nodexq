@@ -62,6 +62,7 @@ final class GameSessionController {
         if (!host.gameScreenVisible || host.boardView == null || host.boardView.isEditMode()) return;
         if ((host.gameOver || host.completedDuelGame) && !allowCompletedDuel) return;
         boolean meaningful = host.evaluationMode || allowCompletedDuel || !host.engineMoves.isEmpty()
+                || host.activeOpeningMode == OpeningPositionController.Mode.CUSTOM
                 || (host.initialComment != null && host.initialComment.trim().length() > 0)
                 || host.manualMetadata.hasValues()
                 || !host.normalizeFen(host.baseFen).equals(host.normalizeFen(MainActivity.START_FEN));
@@ -80,6 +81,7 @@ final class GameSessionController {
             snapshot.ratingCounted = host.ratingCounted;
             snapshot.gameResultTag = host.gameResultTag;
             snapshot.baseFen = host.baseFen;
+            snapshot.openingMode = host.activeOpeningMode.ordinal();
             snapshot.difficultyIndex = host.selectedDifficultyIndex;
             snapshot.currentPly = host.currentPly;
             snapshot.enginePlaysRed = host.enginePlaysRed;
@@ -153,6 +155,14 @@ final class GameSessionController {
         if (saved == null || host.boardView == null) throw new IllegalStateException("留存内容为空");
         host.invalidateSituationScoreRequests();
         host.baseFen = host.normalizeFen(saved.baseFen);
+        OpeningPositionController.Mode[] openingModes = OpeningPositionController.Mode.values();
+        if (saved.openingMode >= 0 && saved.openingMode < openingModes.length) {
+            host.activeOpeningMode = openingModes[saved.openingMode];
+        } else {
+            host.activeOpeningMode = host.isCustomDifficultySession() && host.isRandomBalancedOpeningEnabled()
+                    && !MainActivity.START_FEN.equals(host.baseFen)
+                    ? OpeningPositionController.Mode.RANDOM_BALANCED : OpeningPositionController.Mode.NORMAL;
+        }
         XiangqiRules.fromFen(host.baseFen);
         host.boardView.setBoardFromFen(host.baseFen);
         host.engineMoves.clear();

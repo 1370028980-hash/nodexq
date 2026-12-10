@@ -1,6 +1,7 @@
 package com.tyl.xiangqi.ndxq.book;
 
 import android.database.Cursor;
+import android.database.sqlite.SQLiteCursor;
 import android.database.sqlite.SQLiteDatabase;
 
 import java.io.File;
@@ -1333,7 +1334,7 @@ public final class ObkBook {
         QueryResult result = new QueryResult();
         if (db == null || fen == null) return result;
         char[][] board = fenToBoard(fen);
-        boolean redGo = !fen.contains(" b ");
+        boolean redGo = redToMoveFromFen(fen);
         queryHash(result, zobristFromBoard(board, redGo, false), false);
         if (includeMirror) queryHash(result, zobristFromBoard(board, redGo, true), true);
         Collections.sort(result.candidates, new Comparator<Candidate>() {
@@ -1361,8 +1362,12 @@ public final class ObkBook {
         double key = zobristToDouble(zobrist);
         Cursor c = null;
         try {
-            c = db.rawQuery("SELECT vmove, vscore, vwin, vdraw, vlost, vmemo FROM bhobk WHERE CAST(vkey AS DOUBLE) = ? AND vvalid = 1",
-                    new String[] { Double.toString(key) });
+            c = db.rawQueryWithFactory((database, driver, table, query) -> {
+                // 按二进制双精度绑定，避免高精度 vkey 转成文本后再解析造成漏查。
+                query.bindDouble(1, key);
+                return new SQLiteCursor(driver, table, query);
+            }, "SELECT vmove, vscore, vwin, vdraw, vlost, vmemo FROM bhobk"
+                    + " WHERE CAST(vkey AS DOUBLE) = ? AND vvalid = 1", null, null);
             while (c.moveToNext()) {
                 int vmove = c.getInt(0);
                 int score = c.getInt(1);
