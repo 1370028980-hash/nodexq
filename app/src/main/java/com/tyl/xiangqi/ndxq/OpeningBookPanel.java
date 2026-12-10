@@ -1,7 +1,11 @@
 package com.tyl.xiangqi.ndxq;
 
 import android.app.AlertDialog;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -23,7 +27,10 @@ import com.tyl.xiangqi.ndxq.book.OpeningBookRepository;
 import com.tyl.xiangqi.ndxq.book.OpeningBookRepository.Result;
 import com.tyl.xiangqi.ndxq.book.OpeningBookRepository.Source;
 import com.tyl.xiangqi.ndxq.core.ChineseNotation;
+import com.tyl.xiangqi.ndxq.core.Move;
 import com.tyl.xiangqi.ndxq.core.XiangqiRules;
+import com.tyl.xiangqi.ndxq.ui.ChessBoardView;
+import com.tyl.xiangqi.ndxq.ui.UiTheme;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -42,6 +49,7 @@ final class OpeningBookPanel {
     private TextView localTab;
     private TextView cloudTab;
     private Button editButton;
+    private int bookTextColor;
     private String fen;
     private char[][] board;
     private Result local;
@@ -56,6 +64,10 @@ final class OpeningBookPanel {
 
     View build() {
         LinearLayout root = column();
+        // 库招文字以已有全局底色为准，皮肤背图不会透到文字下方。
+        int background = host.globalRootBackgroundColor();
+        bookTextColor = UiTheme.textForColor(background);
+        root.setBackgroundColor(background);
         LinearLayout sources = new LinearLayout(host);
         localTab = host.tabText("本地开局库");
         cloudTab = host.tabText("云库");
@@ -67,6 +79,9 @@ final class OpeningBookPanel {
         editButton = new Button(host);
         editButton.setText("修改本局面不同招法的选取概率");
         editButton.setTextSize(12);
+        editButton.setTextColor(bookTextColor);
+        editButton.setBackgroundTintList(null);
+        styleOutlinedAction(editButton);
         editButton.setOnClickListener(view -> showProbabilityEditor());
         root.addView(editButton, new LinearLayout.LayoutParams(-1, -2));
         ScrollView scroll = new ScrollView(host);
@@ -150,24 +165,28 @@ final class OpeningBookPanel {
         if (table == null) return;
         host.styleTab(localTab, selectedSource == Source.LOCAL);
         host.styleTab(cloudTab, selectedSource == Source.CLOUD);
+        localTab.setTextColor(bookTextColor);
+        cloudTab.setTextColor(bookTextColor);
         Strategy strategy = controller.strategy();
         List<BookMove> pool = pool(strategy);
         boolean loaded = local != null && cloud != null;
-        editButton.setEnabled(loaded && pool(Strategy.CUSTOM).size() > 1);
+        boolean canEdit = loaded && pool(Strategy.CUSTOM).size() > 1;
+        editButton.setEnabled(canEdit);
+        editButton.setAlpha(canEdit ? 1f : 0.75f);
         table.removeAllViews();
         if (!controller.enabled(selectedSource)) {
-            TextView disabled = label("此开局库未启用，点此打开开局库设置");
+            TextView disabled = bookLabel("此开局库未启用，点此打开开局库设置");
             disabled.setOnClickListener(view -> showSettings());
             table.addView(disabled);
             return;
         }
         Result selected = selectedSource == Source.LOCAL ? local : cloud;
         if (selected == null) {
-            table.addView(label("正在查询开局库…"));
+            table.addView(bookLabel("正在查询开局库…"));
             return;
         }
         if (selected.failed) {
-            TextView retry = label("查询失败，点此重试");
+            TextView retry = bookLabel("查询失败，点此重试");
             retry.setOnClickListener(view -> {
                 controller.retry(selectedSource, fen);
                 requestResults(selectedSource == Source.LOCAL, selectedSource == Source.CLOUD);
@@ -176,31 +195,69 @@ final class OpeningBookPanel {
             return;
         }
         if (selected.moves.isEmpty()) {
-            table.addView(label("当前局面没有库招"));
+            table.addView(bookLabel("当前局面没有库招"));
             return;
         }
         if (!host.selfAnalysisMode && !controller.isWithinDuelBookLimit()) {
-            table.addView(label("本局已超出难度的用库回合，以下为用库时的选取概率。"));
+            table.addView(bookLabel("本局已超出难度的用库回合，以下为用库时的选取概率。"));
         }
         if (selectedSource == Source.LOCAL && controller.localSelection().isEmpty()) {
-            table.addView(label("同招优先取导入库，多个导入库按文件名排序。同招共享概率。"));
+            table.addView(bookLabel("同招优先取导入库，多个导入库按文件名排序。同招共享概率。"));
         }
         if (loaded && (local.failed || cloud.failed)) {
-            table.addView(label("另一来源查询失败，概率按当前可用招法计算。"));
+            table.addView(bookLabel("另一来源查询失败，概率按当前可用招法计算。"));
         }
         table.addView(row("招法", "分数", "注释", "概率", true));
         int[] values = controller.distribution(fen, pool, strategy);
         Map<String, Integer> byStep = new HashMap<>();
         for (int i = 0; i < pool.size(); i++) byStep.put(pool.get(i).step, values[i]);
         Set<String> seen = new HashSet<>();
+        String displayedFen = fen;
         for (BookMove entry : selected.moves) {
             if (!seen.add(entry.bookName + "/" + entry.step)) continue;
             String note = entry.note.isEmpty() ? "—" : entry.note;
             if (selectedSource == Source.LOCAL) note = entry.bookName + "\n" + note;
             Integer probability = byStep.get(entry.step);
-            table.addView(row(ChineseNotation.translate(board, entry.step, false),
-                    entry.score == null ? (selectedSource == Source.CLOUD ? "??" : "—") : entry.score.toString(), note,
-                    loaded ? percent(probability == null ? 0 : probability) : "…", false));
+            String notation = ChineseNotation.translate(board, entry.step, false);
+            String score = entry.score == null ? (selectedSource == Source.CLOUD ? "??" : "—")
+                    : entry.score.toString();
+            String chance = loaded ? percent(probability == null ? 0 : probability) : "…";
+            View moveRow = row(notation, score, note, chance, false);
+            styleOutlinedAction(moveRow);
+            moveRow.setFocusable(true);
+            moveRow.setOnClickListener(view -> playBookMove(view, displayedFen, entry.step));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = host.dp(4);
+            table.addView(moveRow, params);
+        }
+    }
+
+    private void styleOutlinedAction(View view) {
+        int ink = bookTextColor;
+        int border = Color.argb(95, Color.red(ink), Color.green(ink), Color.blue(ink));
+        int ripple = Color.argb(36, Color.red(ink), Color.green(ink), Color.blue(ink));
+        GradientDrawable outline = new GradientDrawable();
+        outline.setColor(Color.TRANSPARENT);
+        outline.setCornerRadius(host.dp(5));
+        outline.setStroke(host.dp(1), border);
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(host.dp(5));
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), outline, mask));
+        view.setMinimumHeight(host.dp(44));
+    }
+
+    private void playBookMove(View row, String displayedFen, String step) {
+        ChessBoardView current = host.boardView;
+        if (table == null || row.getParent() != table || current == null
+                || current.isEditMode() || !current.isInputEnabled()
+                || !displayedFen.equals(OpeningBookController.position(current.getFen()))) return;
+        Move move = Move.fromEngineStep(step);
+        char piece = current.copyBoard()[move.fromRow][move.fromCol];
+        if (XiangqiRules.isPiece(piece) && XiangqiRules.isRed(piece) == current.isRedToMove()) {
+            current.playMove(move);
         }
     }
 
@@ -215,7 +272,7 @@ final class OpeningBookPanel {
     }
 
     private void addCell(LinearLayout row, String text, float weight, boolean header) {
-        TextView cell = label(text);
+        TextView cell = bookLabel(text);
         cell.setTextSize(12);
         if (header) cell.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
@@ -448,6 +505,12 @@ final class OpeningBookPanel {
         LinearLayout layout = new LinearLayout(host);
         layout.setOrientation(LinearLayout.VERTICAL);
         return layout;
+    }
+
+    private TextView bookLabel(String text) {
+        TextView view = label(text);
+        view.setTextColor(bookTextColor);
+        return view;
     }
 
     private TextView label(String text) {

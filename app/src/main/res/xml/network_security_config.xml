@@ -2,6 +2,6 @@
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">
-        <domain>www.chessdb.cn</domain>
+        <domain includeSubdomains="false">www.chessdb.cn</domain>
     </domain-config>
 </network-security-config>

@@ -216,7 +216,7 @@ final class UiComponentController {
                 float lineHeight = host.dp(2);
                 float cx = b.exactCenterX();
                 float bottom = b.bottom - host.dp(1);
-                paint.setColor(Color.BLACK);
+                paint.setColor(tab.getCurrentTextColor());
                 canvas.drawRoundRect(cx - lineWidth / 2f, bottom - lineHeight,
                         cx + lineWidth / 2f, bottom, lineHeight, lineHeight, paint);
             }
