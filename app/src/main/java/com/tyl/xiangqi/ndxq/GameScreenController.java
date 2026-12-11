@@ -87,8 +87,10 @@ final class GameScreenController {
         host.manualTab = host.tabText(host.combinedManualEngineMode ? "棋谱+引擎" : "棋谱");
         host.engineTab = host.combinedManualEngineMode ? null : host.tabText("引擎");
         host.situationTab = host.tabText("局势图");
-        host.openingBookTab = host.openingBooks.supportsTab() ? host.tabText("开局库") : null;
-        if (host.openingBookTab == null && host.selectedGameTab == OpeningBookController.TAB) {
+        boolean showBookTabs = host.openingBooks.supportsTab();
+        host.openingBookTab = showBookTabs ? host.tabText("开局库") : null;
+        host.cloudBookTab = showBookTabs ? host.tabText("云库") : null;
+        if (!showBookTabs && OpeningBookController.isBookTab(host.selectedGameTab)) {
             host.selectedGameTab = 0;
         }
         tabs.addView(host.manualTab, new LinearLayout.LayoutParams(0, host.dp(30), 1f));
@@ -96,9 +98,11 @@ final class GameScreenController {
             tabs.addView(host.engineTab, new LinearLayout.LayoutParams(0, host.dp(30), 1f));
         }
         tabs.addView(host.situationTab, new LinearLayout.LayoutParams(0, host.dp(30), 1f));
-        if (host.openingBookTab != null) {
+        if (showBookTabs) {
             tabs.addView(host.openingBookTab, new LinearLayout.LayoutParams(0, host.dp(30), 1f));
-            host.openingBookTab.setOnClickListener(v -> host.selectGameTab(OpeningBookController.TAB));
+            host.openingBookTab.setOnClickListener(v -> host.selectGameTab(OpeningBookController.LOCAL_TAB));
+            tabs.addView(host.cloudBookTab, new LinearLayout.LayoutParams(0, host.dp(30), 1f));
+            host.cloudBookTab.setOnClickListener(v -> host.selectGameTab(OpeningBookController.CLOUD_TAB));
         }
         root.addView(tabs, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, host.dp(36)));
@@ -175,6 +179,7 @@ final class GameScreenController {
         host.engineTab = null;
         host.situationTab = null;
         host.openingBookTab = null;
+        host.cloudBookTab = null;
         host.evaluationDrawToolbarButton = null;
         host.evaluationResignToolbarButton = null;
     }

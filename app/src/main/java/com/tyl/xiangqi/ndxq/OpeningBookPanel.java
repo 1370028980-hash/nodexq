@@ -44,10 +44,8 @@ import java.util.Set;
 final class OpeningBookPanel {
     private final MainActivity host;
     private final OpeningBookController controller;
-    private Source selectedSource = Source.LOCAL;
+    private Source selectedSource;
     private LinearLayout table;
-    private TextView localTab;
-    private TextView cloudTab;
     private Button editButton;
     private int bookTextColor;
     private String fen;
@@ -62,7 +60,8 @@ final class OpeningBookPanel {
         this.controller = controller;
     }
 
-    View build() {
+    View build(Source source) {
+        selectedSource = source;
         LinearLayout root = column();
         // 库招文字以已有全局底色为准，皮肤背图不会透到文字下方。
         int background = host.globalRootBackgroundColor();
@@ -70,14 +69,6 @@ final class OpeningBookPanel {
         root.setBackgroundColor(background);
         root.addView(host.buildManualNavigationBar(), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, host.dp(32)));
-        LinearLayout sources = new LinearLayout(host);
-        localTab = host.tabText("本地开局库");
-        cloudTab = host.tabText("云库");
-        sources.addView(localTab, new LinearLayout.LayoutParams(0, host.dp(32), 1f));
-        sources.addView(cloudTab, new LinearLayout.LayoutParams(0, host.dp(32), 1f));
-        localTab.setOnClickListener(view -> select(Source.LOCAL));
-        cloudTab.setOnClickListener(view -> select(Source.CLOUD));
-        root.addView(sources);
         editButton = new Button(host);
         editButton.setText("修改本局面不同招法的选取概率");
         editButton.setTextSize(12);
@@ -99,8 +90,6 @@ final class OpeningBookPanel {
 
     void detach() {
         table = null;
-        localTab = null;
-        cloudTab = null;
         editButton = null;
     }
 
@@ -155,11 +144,6 @@ final class OpeningBookPanel {
         });
     }
 
-    private void select(Source source) {
-        selectedSource = source;
-        render();
-    }
-
     private List<BookMove> pool(Strategy strategy) {
         return OpeningBookController.candidates(local, cloud, controller.preference(),
                 Collections.emptyList(), strategy);
@@ -167,10 +151,6 @@ final class OpeningBookPanel {
 
     private void render() {
         if (table == null) return;
-        host.styleTab(localTab, selectedSource == Source.LOCAL);
-        host.styleTab(cloudTab, selectedSource == Source.CLOUD);
-        localTab.setTextColor(bookTextColor);
-        cloudTab.setTextColor(bookTextColor);
         Strategy strategy = controller.strategy();
         List<BookMove> pool = pool(strategy);
         boolean loaded = local != null && cloud != null;
@@ -201,15 +181,6 @@ final class OpeningBookPanel {
         if (selected.moves.isEmpty()) {
             table.addView(bookLabel("当前局面没有库招"));
             return;
-        }
-        if (!host.selfAnalysisMode && !controller.isWithinDuelBookLimit()) {
-            table.addView(bookLabel("本局已超出难度的用库回合，以下为用库时的选取概率。"));
-        }
-        if (selectedSource == Source.LOCAL && controller.localSelection().isEmpty()) {
-            table.addView(bookLabel("同招优先取导入库，多个导入库按文件名排序。同招共享概率。"));
-        }
-        if (loaded && (local.failed || cloud.failed)) {
-            table.addView(bookLabel("另一来源查询失败，概率按当前可用招法计算。"));
         }
         table.addView(row("招法", "分数", "注释", "概率", true));
         int[] values = controller.distribution(fen, pool, strategy);

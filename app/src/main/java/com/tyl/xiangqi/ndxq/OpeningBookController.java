@@ -24,7 +24,8 @@ import java.util.List;
 import java.util.Random;
 
 final class OpeningBookController {
-    static final int TAB = 3;
+    static final int LOCAL_TAB = 3;
+    static final int CLOUD_TAB = 4;
     static final int REQUEST_IMPORT = 2704;
     private static final long MOVE_QUERY_TIMEOUT_MS = 1900L;
 
@@ -49,6 +50,10 @@ final class OpeningBookController {
 
     void close() {
         if (repository != null) repository.close();
+    }
+
+    static boolean isBookTab(int index) {
+        return index == LOCAL_TAB || index == CLOUD_TAB;
     }
 
     boolean supportsTab() {

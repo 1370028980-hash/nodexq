@@ -7,6 +7,7 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
+import com.tyl.xiangqi.ndxq.book.OpeningBookRepository.Source;
 import com.tyl.xiangqi.ndxq.core.GameReportCalculator;
 import com.tyl.xiangqi.ndxq.ui.ChessBoardView;
 
@@ -55,8 +56,9 @@ final class GameContentController {
             host.boardView.setAnalysisArrows(Collections.<ChessBoardView.AnalysisArrow>emptyList());
             return;
         }
-        if (host.selectedGameTab == OpeningBookController.TAB && host.openingBooks.supportsTab()) {
-            host.gameContentHost.addView(host.openingBooks.panel.build(),
+        if (isOpeningBookPage()) {
+            Source source = host.selectedGameTab == OpeningBookController.CLOUD_TAB ? Source.CLOUD : Source.LOCAL;
+            host.gameContentHost.addView(host.openingBooks.panel.build(source),
                     new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT));
         } else if (host.selectedGameTab == 1 && !host.combinedManualEngineMode) {
@@ -131,7 +133,7 @@ final class GameContentController {
             host.refreshEngineContentText();
         } else if (host.selectedGameTab == 2 && host.situationPanel.hasChart()) {
             host.refreshSituationChart();
-        } else if (host.selectedGameTab == OpeningBookController.TAB && host.openingBooks.supportsTab()) {
+        } else if (isOpeningBookPage()) {
             host.openingBooks.panel.refreshPosition();
         } else {
             return false;
@@ -140,6 +142,10 @@ final class GameContentController {
         host.updateRescoreReviewArrows();
         host.refreshNavigationButtons();
         return true;
+    }
+
+    private boolean isOpeningBookPage() {
+        return OpeningBookController.isBookTab(host.selectedGameTab) && host.openingBooks.supportsTab();
     }
 
     private ManualMoveListView buildMoveList(boolean combined) {
